@@ -12,10 +12,8 @@ public class OtpVerifyRequest {
     @NotBlank
     private String userIdentifier;
 
-    @NotBlank
     private IdentifierType identifierType;
 
-    @NotBlank
     @Size(min=6,max=6)
-    private int otp;
+    private String otp;
 }

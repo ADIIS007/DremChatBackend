@@ -11,4 +11,8 @@ public class AuthResponse {
     private String phoneNumber;
     private String Id;
     private boolean verified;
+    
+    public String getUserId() {
+        return Id;
+    }
 }
