@@ -23,6 +23,11 @@ public class AuthController {
     @Autowired
     private RateLimitService rateLimitService;
 
+    @GetMapping("/test")
+    public ResponseEntity<String> test() {
+        return ResponseEntity.ok("Auth controller is working!");
+    }
+
     @PostMapping("/register")
     public ResponseEntity<String> register(@Valid @RequestBody RegisterRequest request) {
         log.info("REGISTER_ATTEMPT: email={}, phone={}", request.getEmail(), maskPhone(request.getPhoneNumber()));

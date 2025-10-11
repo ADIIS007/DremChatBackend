@@ -28,10 +28,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
      @Override
      public void registerStompEndpoints(StompEndpointRegistry registry) {
          registry.addEndpoint("/ws")
+                 .setAllowedOriginPatterns("*")
                  .withSockJS();
+         
+         // Add endpoint without SockJS for testing
+         registry.addEndpoint("/ws-direct")
+                 .setAllowedOriginPatterns("*");
      }
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(new WebSocketChannelInterceptor());
+        registration.interceptors(channelInterceptor);
     }
 }

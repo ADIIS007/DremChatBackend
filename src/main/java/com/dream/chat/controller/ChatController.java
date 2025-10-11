@@ -9,6 +9,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageSendingOperations;
 import org.springframework.stereotype.Controller;
 
@@ -29,14 +30,18 @@ public class ChatController {
     private RateLimitService rateLimitService;
 
     @MessageMapping("/chat.sendMessage")
-    public void sendPrivateMessage(@Payload ChatMessage chatMessage, Principal principal) {
-        String senderId = principal.getName();
-        String recipient = chatMessage.getRecipient();
+    public void sendPrivateMessage(@Payload ChatMessage chatMessage, SimpMessageHeaderAccessor headerAccessor) {
+        String senderId = (String) headerAccessor.getSessionAttributes().get("userId");
+        if (senderId == null) {
+            log.warn("MESSAGE_REJECTED: No authenticated user in session");
+            return;
+        }
+        String recipientId = chatMessage.getRecipient();
         String messageId = UUID.randomUUID().toString();
         
         MDC.put("userId", senderId);
         log.debug("MESSAGE_ATTEMPT: from={} to={} type={} length={}", 
-                senderId, recipient, chatMessage.getMessageType(), 
+                senderId, recipientId, chatMessage.getMessageType(), 
                 chatMessage.getContent() != null ? chatMessage.getContent().length() : 0);
         
         // Check rate limit
@@ -47,17 +52,17 @@ public class ChatController {
             return;
         }
         
-        if (userStatusService.isUserOnline(recipient)) {
-            // Send message to recipient
-            messagingTemplate.convertAndSendToUser(recipient, "/queue/messages", chatMessage);
-            log.info("MESSAGE_DELIVERED: from={} to={} messageId={}", senderId, recipient, messageId);
+        chatMessage.setSender(senderId);
+        
+        if (userStatusService.isUserOnline(recipientId)) {
+            log.debug("Sending message to user: {} at destination: /queue/messages", recipientId);
+            messagingTemplate.convertAndSendToUser(recipientId, "/queue/messages", chatMessage);
+            log.info("MESSAGE_DELIVERED: from={} to={} messageId={}", senderId, recipientId, messageId);
             
-            // Send success response to sender
             MessageResponse response = new MessageResponse(true, "Message delivered", messageId);
             messagingTemplate.convertAndSendToUser(senderId, "/queue/status", response);
         } else {
-            log.info("MESSAGE_FAILED_OFFLINE: from={} to={} messageId={}", senderId, recipient, messageId);
-            // Send failure response to sender
+            log.info("MESSAGE_FAILED_OFFLINE: from={} to={} messageId={}", senderId, recipientId, messageId);
             MessageResponse response = new MessageResponse(false, "User is offline", messageId);
             messagingTemplate.convertAndSendToUser(senderId, "/queue/status", response);
         }
