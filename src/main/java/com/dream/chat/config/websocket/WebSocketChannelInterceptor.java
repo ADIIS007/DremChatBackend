@@ -9,6 +9,7 @@ import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.stereotype.Component;
 
 import java.security.Principal;
@@ -19,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class WebSocketChannelInterceptor implements ChannelInterceptor {
 
     private static final Logger logger = LoggerFactory.getLogger(WebSocketChannelInterceptor.class);
-    private final Map<String, String> sessionUserMap = new ConcurrentHashMap<>();
+    // private final Map<String, String> sessionUserMap = new ConcurrentHashMap<>();
 
     @Autowired
     private JwtService jwtService;
@@ -28,8 +29,20 @@ public class WebSocketChannelInterceptor implements ChannelInterceptor {
     private com.dream.chat.service.UserStatusService userStatusService;
 
     @Override
+    public void afterSendCompletion(Message<?> message, MessageChannel channel, boolean sent, Exception ex) {
+        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        if (StompCommand.DISCONNECT.equals(accessor.getCommand()) || ex != null) {
+            String userId = (String) accessor.getSessionAttributes().get("userId");
+            if (userId != null) {
+                userStatusService.setUserOffline(userId);
+                logger.info("User cleaned up: {}", userId);
+            }
+        }
+    }
+
+    @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
-        StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
+        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
         logger.debug("Processing command: {}, User: {}, SessionId: {}", 
                 accessor.getCommand(), 
                 accessor.getUser() != null ? accessor.getUser().getName() : "null",
@@ -49,15 +62,15 @@ public class WebSocketChannelInterceptor implements ChannelInterceptor {
                         StompPrincipal principal = new StompPrincipal(userId);
                         accessor.setUser(principal);
                         
-                        accessor.setSessionAttributes(Map.of(
-                                "email", email,
-                                "phoneNumber", phoneNumber,
-                                "userId", userId
-                        ));
+                        // Store user info in session attributes
+                        accessor.getSessionAttributes().put("userId", userId);
+                        accessor.getSessionAttributes().put("email", email);
+                        accessor.getSessionAttributes().put("phoneNumber", phoneNumber);
+                        accessor.getSessionAttributes().put("principal", principal);
                         
-                        sessionUserMap.put(accessor.getSessionId(), userId);
-                        userStatusService.setUserOnline(userId);
-                        logger.info("WebSocket authenticated for user: {}", userId);
+                        // REMOVED: sessionUserMap.put(accessor.getSessionId(), userId);
+                        userStatusService.setUserOnline(userId, accessor.getSessionId());
+                        logger.info("WebSocket authenticated for user: {} with Principal: {}", userId, principal.getName());
                         return message;
                     }
                 } catch (Exception e) {
@@ -67,44 +80,21 @@ public class WebSocketChannelInterceptor implements ChannelInterceptor {
             
             logger.warn("WebSocket connection rejected: Invalid or missing authentication");
             throw new IllegalArgumentException("Authentication required");
-        } else if (StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
-            String userId = sessionUserMap.get(accessor.getSessionId());
-            String destination = accessor.getDestination();
-            logger.info("SUBSCRIPTION: userId={} destination={} sessionId={}", 
-                    userId != null ? userId : "unknown", destination, accessor.getSessionId());
-        } else if (StompCommand.DISCONNECT.equals(accessor.getCommand())) {
+        }
+        else if (StompCommand.DISCONNECT.equals(accessor.getCommand())) {
+
             String token = accessor.getFirstNativeHeader("Authorization");
             if (token != null && token.startsWith("Bearer ")) {
                 token = token.substring(7);
                 try {
-                    if (jwtService.isTokenValid(token)) {
-                        String userId = sessionUserMap.remove(accessor.getSessionId());
-                        if (userId != null) {
-                            userStatusService.setUserOffline(userId);
-                            logger.info("User Disconnected: {}", userId);
-                        }
-                    }
+                    String userId = jwtService.extractId(token);
+                    userStatusService.setUserOffline(userId);
+                    logger.info("User Disconnected: {}", userId);
                 } catch (Exception e) {
-                    logger.warn("Invalid token during disconnect: {}", e.getMessage());
+                    logger.warn("Failed to extract userId during disconnect: {}", e.getMessage());
                 }
             }
             logger.debug("Removed session: {}", accessor.getSessionId());
-        } else {
-            // Always ensure user is set for all non-CONNECT/DISCONNECT commands
-            String userId = sessionUserMap.get(accessor.getSessionId());
-            if (userId != null) {
-                StompPrincipal principal = new StompPrincipal(userId);
-                accessor.setUser(principal);
-                
-                // Set session attributes for the controller to access
-                if (accessor.getSessionAttributes() == null || !accessor.getSessionAttributes().containsKey("userId")) {
-                    accessor.getSessionAttributes().put("userId", userId);
-                }
-                
-                logger.debug("Set user for {}: {}", accessor.getCommand(), userId);
-            } else {
-                logger.warn("No user found for session: {} command: {}", accessor.getSessionId(), accessor.getCommand());
-            }
         }
         return message;
     }

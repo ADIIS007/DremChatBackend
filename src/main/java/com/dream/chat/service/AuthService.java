@@ -78,7 +78,6 @@ public class AuthService {
 
 
     public AuthResponse verifyOtp(OtpVerifyRequest request) {
-
         User user = userRepository.findByEmail(request.getUserIdentifier())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 

@@ -13,12 +13,18 @@ public class UserStatusService {
     @Autowired
     private RedisTemplate<String, String> redisTemplate;
 
-    public void setUserOnline(String userId) {
+    public void setUserOnline(String userId, String sessionId) {
         redisTemplate.opsForValue().set("user:status:" + userId, UserNetworkStatus.ONLINE.toString(), 30, TimeUnit.MINUTES);
+        redisTemplate.opsForValue().set("user:session:" + userId, sessionId, 30, TimeUnit.MINUTES);
     }
 
     public void setUserOffline(String userId) {
         redisTemplate.delete("user:status:" + userId);
+        redisTemplate.delete("user:session:" + userId);
+    }
+    
+    public String getUserSessionId(String userId) {
+        return redisTemplate.opsForValue().get("user:session:" + userId);
     }
 
     public boolean isUserOnline(String userId) {

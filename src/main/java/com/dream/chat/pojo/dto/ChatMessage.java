@@ -13,5 +13,7 @@ public class ChatMessage {
     private String recipient;
     private String content;
     private String timestamp;
+    private String messageId;
+    private String parentMessageId;
     private MessageType messageType;
 }

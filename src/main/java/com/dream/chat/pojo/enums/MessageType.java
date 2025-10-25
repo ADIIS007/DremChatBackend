@@ -2,13 +2,11 @@ package com.dream.chat.pojo.enums;
 
 public enum MessageType {
     CHAT,
-    JOIN,
-    LEAVE,
+    ACKNOWLEDGEMENT,
     FILE,
     IMAGE,
     VIDEO,
-    AUDIO,
-    NOTIFICATION;
+    AUDIO;
 
     @Override
     public String toString() {

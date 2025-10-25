@@ -11,7 +11,6 @@ public class StompPrincipal implements Principal {
 
     @Override
     public String getName() {
-        System.out.println("👤 StompPrincipal.getName() called: " + name);
         return name;
     }
 
